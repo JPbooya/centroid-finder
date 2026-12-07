@@ -116,7 +116,16 @@ describe('GET /process/:jobId/status', () => {
     const res = await request(app).get('/process/status-processing/status');
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ status: 'processing' });
+    expect(res.body).toEqual({ status: 'processing', progress: null });
+  });
+
+  test('reports how far along a processing job is', async () => {
+    newJob('status-progress');
+    jobs.updateProgress('status-progress', 37);
+
+    const res = await request(app).get('/process/status-progress/status');
+
+    expect(res.body).toEqual({ status: 'processing', progress: 37 });
   });
 
   test('reports done with the result link', async () => {
@@ -152,6 +161,6 @@ describe('GET /process/:jobId/status', () => {
 
     const res = await request(app).get(`/process/${started.body.jobId}/status`);
 
-    expect(res.body).toEqual({ status: 'processing' });
+    expect(res.body).toEqual({ status: 'processing', progress: null });
   });
 });

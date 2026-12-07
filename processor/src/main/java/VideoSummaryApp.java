@@ -47,7 +47,7 @@ public class VideoSummaryApp {
     try (
         FrameSource source = new JavaCvFrameSource(inputPath);
         CsvWriter writer = new CsvWriter(outputCsv)) {
-      processor.process(source, writer);
+      processor.process(source, writer, new ConsoleProgress());
     } catch (Exception e) {
       System.err.println("Video processing failed: " + e.getMessage());
       e.printStackTrace();

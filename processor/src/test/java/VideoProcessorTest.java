@@ -31,6 +31,11 @@ public class VideoProcessorTest {
     }
 
     @Override
+    public int totalFrames() {
+      return frames.size();
+    }
+
+    @Override
     public void close() {
       // No video resources to release.
     }
@@ -71,5 +76,42 @@ public class VideoProcessorTest {
     assertEquals(
         List.of("0.0,1,1", "0.5,-1,-1"),
         Files.readAllLines(output));
+  }
+
+  @Test
+  public void testReportsProgressAfterEachFrame() throws Exception {
+    BufferedImage image = new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB);
+    ImageGroupFinder finder = img -> List.of();
+    VideoProcessor processor = new VideoProcessor(
+        finder, new LargestGroupSelector());
+
+    List<String> reports = new java.util.ArrayList<>();
+
+    try (
+        FrameSource source = new FakeFrameSource(List.of(
+            new VideoFrame(image, 0.0),
+            new VideoFrame(image, 0.5),
+            new VideoFrame(image, 1.0)));
+        CsvWriter writer = new CsvWriter(
+            tempDir.resolve("progress.csv").toString())) {
+      processor.process(
+          source, writer, (done, total) -> reports.add(done + "/" + total));
+    }
+
+    assertEquals(List.of("1/3", "2/3", "3/3"), reports);
+  }
+
+  @Test
+  public void testProgressPercentIsCappedBelowOneHundred() {
+    assertEquals(0, ConsoleProgress.percent(0, 200));
+    assertEquals(50, ConsoleProgress.percent(100, 200));
+    assertEquals(99, ConsoleProgress.percent(200, 200));
+    assertEquals(99, ConsoleProgress.percent(250, 200));
+  }
+
+  @Test
+  public void testProgressPercentIsUnknownWithoutATotal() {
+    assertEquals(-1, ConsoleProgress.percent(5, -1));
+    assertEquals(-1, ConsoleProgress.percent(5, 0));
   }
 }

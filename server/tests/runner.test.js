@@ -63,6 +63,46 @@ describe('runJob', () => {
     expect(jobs.getJob(job.id).status).toBe('processing');
   });
 
+  test('saves the percent from the PROGRESS lines Java prints', () => {
+    const job = newJob();
+    const java = start(job);
+
+    java.stdout.emit('data', Buffer.from('PROGRESS 10\nPROGRESS 42\n'));
+
+    expect(jobs.getJob(job.id).progress).toBe(42);
+  });
+
+  test('handles a PROGRESS line that arrives in two chunks', () => {
+    const job = newJob();
+    const java = start(job);
+
+    java.stdout.emit('data', Buffer.from('PROGRESS 5'));
+    expect(jobs.getJob(job.id).progress).toBeNull();
+
+    java.stdout.emit('data', Buffer.from('7\n'));
+    expect(jobs.getJob(job.id).progress).toBe(57);
+  });
+
+  test('ignores other lines Java prints', () => {
+    const job = newJob();
+    const java = start(job);
+
+    java.stdout.emit('data', Buffer.from('hello\nPROGRESS abc\nPROGRESS 999999\n'));
+
+    expect(jobs.getJob(job.id).progress).toBeNull();
+  });
+
+  test('sets progress to 100 when the job finishes', () => {
+    const job = newJob();
+    const java = start(job);
+
+    java.stdout.emit('data', Buffer.from('PROGRESS 99\n'));
+    fs.writeFileSync(csvPathFor(job.filename), 'frame,x,y\n');
+    java.emit('close', 0);
+
+    expect(jobs.getJob(job.id)).toMatchObject({ status: 'done', progress: 100 });
+  });
+
   test('marks the job done when Java succeeds and writes the CSV', () => {
     const job = newJob();
     const java = start(job);

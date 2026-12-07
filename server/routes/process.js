@@ -54,7 +54,7 @@ router.post('/process/:filename', (req, res) => {
   }
 });
 
-// GET /process/:jobId/status -> { status } | { status, result } | { status, error }
+// GET /process/:jobId/status -> { status, progress } | { status, result } | { status, error }
 router.get('/process/:jobId/status', (req, res) => {
   try {
     const job = jobs.getJob(req.params.jobId);
@@ -70,7 +70,8 @@ router.get('/process/:jobId/status', (req, res) => {
     if (job.status === 'error') {
       return res.json({ status: 'error', error: job.error });
     }
-    res.json({ status: 'processing' });
+    // progress is null until the processor reports its first percent.
+    res.json({ status: 'processing', progress: job.progress });
   } catch (err) {
     console.error('Error fetching job status:', err.message);
     res.status(500).json({ error: 'Error fetching job status' });

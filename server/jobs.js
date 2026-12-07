@@ -17,6 +17,11 @@ db.exec(`
   )
 `);
 
+// Databases created before progress tracking don't have the column yet.
+if (!db.prepare('PRAGMA table_info(jobs)').all().some((col) => col.name === 'progress')) {
+  db.exec('ALTER TABLE jobs ADD COLUMN progress INTEGER');
+}
+
 // Prepared statements are compiled once and reused. The ? placeholders
 // (and @names) are filled in safely by SQLite, which prevents SQL injection.
 const insertStmt = db.prepare(`
@@ -26,6 +31,7 @@ const insertStmt = db.prepare(`
 const updateStmt = db.prepare(`
   UPDATE jobs SET status = @status, result = @result, error = @error WHERE id = @id
 `);
+const progressStmt = db.prepare('UPDATE jobs SET progress = @progress WHERE id = @id');
 const getStmt = db.prepare('SELECT * FROM jobs WHERE id = ?');
 
 function createJob({ id, filename, targetColor, threshold }) {
@@ -34,6 +40,11 @@ function createJob({ id, filename, targetColor, threshold }) {
 
 function updateJob(id, { status, result = null, error = null }) {
   updateStmt.run({ id, status, result, error });
+}
+
+// Saves how far along a running job is, as a whole percent from 0 to 100.
+function updateProgress(id, progress) {
+  progressStmt.run({ id, progress });
 }
 
 // Returns the job, or null if there's no job with that ID.
@@ -48,8 +59,9 @@ function getJob(id) {
     status: row.status,
     result: row.result,
     error: row.error,
+    progress: row.progress,
     createdAt: row.created_at,
   };
 }
 
-module.exports = { createJob, updateJob, getJob };
+module.exports = { createJob, updateJob, updateProgress, getJob };

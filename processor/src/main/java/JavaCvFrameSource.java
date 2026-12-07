@@ -38,6 +38,12 @@ public class JavaCvFrameSource implements FrameSource {
     return new VideoFrame(image, seconds);
   }
 
+  @Override
+  public int totalFrames() {
+    int length = grabber.getLengthInFrames();
+    return length > 0 ? length : -1;
+  }
+
   public double frameRate() {
     return grabber.getVideoFrameRate();
   }

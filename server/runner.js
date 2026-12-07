@@ -29,6 +29,19 @@ function runJob({ id, filename, targetColor, threshold }) {
     videoPath, csvPath, targetColor, String(threshold),
   ]);
 
+  // Java prints "PROGRESS <percent>" lines. A chunk can end mid-line, so keep
+  // the unfinished part until the rest arrives.
+  let pending = '';
+  java.stdout.on('data', (chunk) => {
+    pending += chunk;
+    const lines = pending.split('\n');
+    pending = lines.pop();
+    for (const line of lines) {
+      const match = /^PROGRESS (\d{1,3})\s*$/.exec(line);
+      if (match) jobs.updateProgress(id, Math.min(Number(match[1]), 100));
+    }
+  });
+
   let errorOutput = '';
   java.stderr.on('data', (chunk) => { errorOutput += chunk; });
 
@@ -41,6 +54,7 @@ function runJob({ id, filename, targetColor, threshold }) {
     if (code === 0 && fs.existsSync(csvPath)) {
       console.log(`Job ${id} done: ${csvName}`);
       jobs.updateJob(id, { status: 'done', result: `/results/${csvName}` });
+      jobs.updateProgress(id, 100);
     } else {
       markError(lastErrorLine(errorOutput) || `processor exited with code ${code}`);
     }
