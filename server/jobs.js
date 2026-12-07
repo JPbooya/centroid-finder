@@ -17,16 +17,21 @@ db.exec(`
   )
 `);
 
-// Databases created before progress tracking don't have the column yet.
-if (!db.prepare('PRAGMA table_info(jobs)').all().some((col) => col.name === 'progress')) {
+// Databases created before these features don't have their columns yet.
+const columns = db.prepare('PRAGMA table_info(jobs)').all().map((col) => col.name);
+if (!columns.includes('progress')) {
   db.exec('ALTER TABLE jobs ADD COLUMN progress INTEGER');
+}
+// The area the processor looked in, as "x,y,width,height". NULL means the whole frame.
+if (!columns.includes('region')) {
+  db.exec('ALTER TABLE jobs ADD COLUMN region TEXT');
 }
 
 // Prepared statements are compiled once and reused. The ? placeholders
 // (and @names) are filled in safely by SQLite, which prevents SQL injection.
 const insertStmt = db.prepare(`
-  INSERT INTO jobs (id, filename, target_color, threshold, status)
-  VALUES (@id, @filename, @targetColor, @threshold, 'processing')
+  INSERT INTO jobs (id, filename, target_color, threshold, region, status)
+  VALUES (@id, @filename, @targetColor, @threshold, @region, 'processing')
 `);
 const updateStmt = db.prepare(`
   UPDATE jobs SET status = @status, result = @result, error = @error WHERE id = @id
@@ -34,8 +39,9 @@ const updateStmt = db.prepare(`
 const progressStmt = db.prepare('UPDATE jobs SET progress = @progress WHERE id = @id');
 const getStmt = db.prepare('SELECT * FROM jobs WHERE id = ?');
 
-function createJob({ id, filename, targetColor, threshold }) {
-  insertStmt.run({ id, filename, targetColor, threshold });
+// `region` is optional: "x,y,width,height", or null for the whole frame.
+function createJob({ id, filename, targetColor, threshold, region = null }) {
+  insertStmt.run({ id, filename, targetColor, threshold, region });
 }
 
 function updateJob(id, { status, result = null, error = null }) {
@@ -56,6 +62,7 @@ function getJob(id) {
     filename: row.filename,
     targetColor: row.target_color,
     threshold: row.threshold,
+    region: row.region,
     status: row.status,
     result: row.result,
     error: row.error,

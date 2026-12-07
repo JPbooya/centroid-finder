@@ -1,10 +1,10 @@
 public class VideoSummaryApp {
 
   public static void main(String[] args) {
-    if (args.length != 4) {
+    if (args.length != 4 && args.length != 5) {
       System.err.println(
           "Usage: java -jar videoprocessor.jar "
-              + "<inputPath> <outputCsv> <targetColor> <threshold>");
+              + "<inputPath> <outputCsv> <targetColor> <threshold> [x,y,width,height]");
       System.exit(1);
     }
 
@@ -33,10 +33,25 @@ public class VideoSummaryApp {
       System.exit(1);
     }
 
+    // Optional 5th argument: only look inside this rectangle.
+    Region region = null;
+    if (args.length == 5) {
+      try {
+        region = Region.parse(args[4]);
+      } catch (IllegalArgumentException e) {
+        System.err.println(e.getMessage());
+        System.exit(1);
+      }
+    }
+
     ColorDistanceFinder distanceFinder = new EuclideanColorDistance();
 
     ImageBinarizer binarizer = new DistanceImageBinarizer(
         distanceFinder, targetColor, threshold);
+
+    if (region != null) {
+      binarizer = new RegionImageBinarizer(binarizer, region);
+    }
 
     ImageGroupFinder groupFinder = new BinarizingImageGroupFinder(
         binarizer, new DfsBinaryGroupFinder());

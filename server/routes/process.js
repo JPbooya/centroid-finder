@@ -10,11 +10,25 @@ const router = express.Router();
 
 const HEX_COLOR = /^[0-9a-fA-F]{6}$/;
 const WHOLE_NUMBER = /^\d+$/;
+const REGION = /^\d+,\d+,\d+,\d+$/;
+const MAX_INT = 2 ** 31 - 1; // Java's Integer.MAX_VALUE
 
-// POST /process/:filename?targetColor=ff0000&threshold=120 -> 202 { jobId }
+// True if `text` is "x,y,width,height" in a form the Java app accepts:
+// whole numbers that fit in a Java int, with a width and height of at least 1.
+function isValidRegion(text) {
+  if (!REGION.test(text)) return false;
+  const numbers = text.split(',').map(Number);
+  const [, , width, height] = numbers;
+  return numbers.every((n) => n <= MAX_INT) && width > 0 && height > 0;
+}
+
+// POST /process/:filename?targetColor=ff0000&threshold=120[&region=x,y,width,height]
+//   -> 202 { jobId }
+// `region` is optional. With it, the processor only looks inside that rectangle
+// (in video pixels); without it, it looks at the whole frame.
 router.post('/process/:filename', (req, res) => {
   const { filename } = req.params;
-  const { targetColor, threshold } = req.query;
+  const { targetColor, threshold, region } = req.query;
 
   // 1. Both query parameters are required.
   if (!targetColor || !threshold) {
@@ -25,6 +39,13 @@ router.post('/process/:filename', (req, res) => {
   if (!HEX_COLOR.test(targetColor) || !WHOLE_NUMBER.test(threshold)) {
     return res.status(400).json({
       error: 'targetColor must be 6 hex digits (e.g. ff0000) and threshold a whole number (e.g. 120).',
+    });
+  }
+
+  // 2b. The region is optional, but must be well formed when given.
+  if (region !== undefined && (typeof region !== 'string' || !isValidRegion(region))) {
+    return res.status(400).json({
+      error: 'region must be x,y,width,height in whole pixels with a width and height of at least 1 (e.g. 40,60,300,200).',
     });
   }
 
@@ -43,6 +64,7 @@ router.post('/process/:filename', (req, res) => {
       filename,
       targetColor,
       threshold: Number(threshold),
+      ...(region !== undefined && { region }),
     };
     jobs.createJob(job);
     runJob(job);

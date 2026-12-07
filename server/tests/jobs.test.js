@@ -58,6 +58,18 @@ describe('jobs module', () => {
     expect(jobs.getJob('job-6').status).toBe('processing');
   });
 
+  test('createJob stores no region by default', () => {
+    jobs.createJob(sampleJob('job-7'));
+
+    expect(jobs.getJob('job-7').region).toBeNull();
+  });
+
+  test('createJob stores the region when one is given', () => {
+    jobs.createJob({ ...sampleJob('job-8'), region: '10,20,30,40' });
+
+    expect(jobs.getJob('job-8').region).toBe('10,20,30,40');
+  });
+
   test('getJob returns null for an unknown ID', () => {
     expect(jobs.getJob('does-not-exist')).toBeNull();
   });

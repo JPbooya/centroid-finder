@@ -49,6 +49,26 @@ describe('runJob', () => {
     ]);
   });
 
+  test('passes the region as a fifth argument when the job has one', () => {
+    const job = { ...newJob(), region: '40,60,300,200' };
+    start(job);
+
+    expect(spawn.mock.calls[0][1]).toEqual([
+      '-jar', config.JAR_PATH,
+      path.join(config.VIDEO_DIR, 'ensantina.mp4'),
+      csvPathFor('ensantina.mp4'),
+      'ff0000',
+      '120',
+      '40,60,300,200',
+    ]);
+  });
+
+  test('passes no region argument when the job has none', () => {
+    start(newJob());
+
+    expect(spawn.mock.calls[0][1]).toHaveLength(6);
+  });
+
   test('names the result file after the video', () => {
     const job = newJob('my clip.mov');
     start(job);

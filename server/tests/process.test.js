@@ -88,6 +88,61 @@ describe('POST /process/:filename', () => {
     expect(runJob).not.toHaveBeenCalled();
   });
 
+  describe('optional region', () => {
+    test('saves the region with the job and passes it to the processor', async () => {
+      const res = await post('?targetColor=ff0000&threshold=120&region=40,60,300,200');
+
+      expect(res.status).toBe(202);
+      expect(jobs.getJob(res.body.jobId).region).toBe('40,60,300,200');
+      expect(runJob).toHaveBeenCalledWith({
+        id: res.body.jobId,
+        filename: 'ensantina.mp4',
+        targetColor: 'ff0000',
+        threshold: 120,
+        region: '40,60,300,200',
+      });
+    });
+
+    test('stores no region when none is given', async () => {
+      const res = await post('?targetColor=ff0000&threshold=120');
+
+      expect(jobs.getJob(res.body.jobId).region).toBeNull();
+      expect(runJob.mock.calls[0][0]).not.toHaveProperty('region');
+    });
+
+    test('accepts a region starting at 0,0', async () => {
+      const res = await post('?targetColor=ff0000&threshold=120&region=0,0,1,1');
+
+      expect(res.status).toBe(202);
+    });
+
+    test.each([
+      ['an empty region', ''],
+      ['three numbers', '1,2,3'],
+      ['five numbers', '1,2,3,4,5'],
+      ['spaces', '1,%202,3,4'],
+      ['a negative number', '-1,2,3,4'],
+      ['a decimal', '1.5,2,3,4'],
+      ['words', 'a,b,c,d'],
+      ['a zero width', '0,0,0,10'],
+      ['a zero height', '0,0,10,0'],
+      ['a number too big for Java', '0,0,99999999999,10'],
+    ])('returns 400 for %s', async (_, region) => {
+      const res = await post(`?targetColor=ff0000&threshold=120&region=${region}`);
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/region must be x,y,width,height/);
+      expect(runJob).not.toHaveBeenCalled();
+    });
+
+    test('returns 400 when region is given twice', async () => {
+      const res = await post('?targetColor=ff0000&threshold=120&region=0,0,1,1&region=0,0,2,2');
+
+      expect(res.status).toBe(400);
+      expect(runJob).not.toHaveBeenCalled();
+    });
+  });
+
   test('returns 500 when the video does not exist', async () => {
     const res = await request(app).post('/process/missing.mp4?targetColor=ff0000&threshold=120');
 

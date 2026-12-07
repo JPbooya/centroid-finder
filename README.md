@@ -74,8 +74,17 @@ Endpoints:
 - `GET /api/videos` lists uploaded videos
 - `POST /api/videos` uploads a video
 - `GET /thumbnail/:filename` returns a video's thumbnail
-- `POST /process/:filename` starts a processing job
+- `POST /process/:filename?targetColor=ff0000&threshold=120` starts a processing job.
+  Add `&region=x,y,width,height` (in video pixels) to look only inside that
+  rectangle; matching colors outside it are ignored. Without it, the whole frame
+  is searched.
 - `GET /process/:jobId/status` checks a job's status
+
+The JAR can also be run directly:
+
+```
+java -jar processor/target/videoprocessor.jar <video> <output.csv> <targetColor> <threshold> [x,y,width,height]
+```
 
 ## Run the tests
 

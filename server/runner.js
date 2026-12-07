@@ -6,7 +6,8 @@ const jobs = require('./jobs');
 
 // Starts the Java processor for a job and returns immediately.
 // When Java exits, the job is marked 'done' or 'error'.
-function runJob({ id, filename, targetColor, threshold }) {
+// `region` ("x,y,width,height") is optional; without it Java looks at the whole frame.
+function runJob({ id, filename, targetColor, threshold, region }) {
   const videoPath = path.join(config.VIDEO_DIR, filename);
   const csvName = `${filename}.csv`;
   const csvPath = path.join(config.RESULTS_DIR, csvName);
@@ -24,10 +25,13 @@ function runJob({ id, filename, targetColor, threshold }) {
   fs.mkdirSync(config.RESULTS_DIR, { recursive: true });
   fs.rmSync(csvPath, { force: true });
 
-  const java = spawn('java', [
+  const args = [
     '-jar', config.JAR_PATH,
     videoPath, csvPath, targetColor, String(threshold),
-  ]);
+  ];
+  if (region) args.push(region);
+
+  const java = spawn('java', args);
 
   // Java prints "PROGRESS <percent>" lines. A chunk can end mid-line, so keep
   // the unfinished part until the rest arrives.
