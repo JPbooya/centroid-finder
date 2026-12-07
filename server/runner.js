@@ -4,10 +4,50 @@ const path = require('path');
 const config = require('./config');
 const jobs = require('./jobs');
 
-// Starts the Java processor for a job and returns immediately.
+// At most config.MAX_CONCURRENT_JOBS Java processes run at once. A job that
+// arrives when they are all busy is marked 'queued' and starts, in order, as
+// soon as a running one finishes.
+let running = 0;
+const waiting = [];
+
+// Starts the job now if there is a free slot, otherwise queues it.
+// Returns immediately either way.
+function runJob(job) {
+  if (running >= config.MAX_CONCURRENT_JOBS) {
+    jobs.updateJob(job.id, { status: 'queued' });
+    waiting.push(job);
+    return;
+  }
+  start(job);
+}
+
+// Frees a slot and starts the next waiting job, if any.
+function slotFreed() {
+  running -= 1;
+  const next = waiting.shift();
+  if (next) start(next);
+}
+
+// Forgets running and waiting jobs. For tests only.
+function resetQueue() {
+  running = 0;
+  waiting.length = 0;
+}
+
+// Starts the Java processor for a job.
 // When Java exits, the job is marked 'done' or 'error'.
 // `region` ("x,y,width,height") is optional; without it Java looks at the whole frame.
-function runJob({ id, filename, targetColor, threshold, region }) {
+function start({ id, filename, targetColor, threshold, region }) {
+  jobs.updateJob(id, { status: 'processing' });
+  running += 1;
+  // 'error' and 'close' can both fire for one process; free the slot only once.
+  let slotReleased = false;
+  const releaseSlot = () => {
+    if (slotReleased) return;
+    slotReleased = true;
+    slotFreed();
+  };
+
   const videoPath = path.join(config.VIDEO_DIR, filename);
   const csvName = `${filename}.csv`;
   const csvPath = path.join(config.RESULTS_DIR, csvName);
@@ -18,7 +58,8 @@ function runJob({ id, filename, targetColor, threshold, region }) {
   };
 
   if (!fs.existsSync(config.JAR_PATH)) {
-    return markError(`processor jar not found at ${config.JAR_PATH}`);
+    markError(`processor jar not found at ${config.JAR_PATH}`);
+    return releaseSlot();
   }
 
   // Remove an old result for this video so a stale CSV can't be mistaken for a new one.
@@ -50,7 +91,10 @@ function runJob({ id, filename, targetColor, threshold, region }) {
   java.stderr.on('data', (chunk) => { errorOutput += chunk; });
 
   // 'error' fires if Java couldn't be started (e.g. java isn't installed).
-  java.on('error', (err) => markError(err.message));
+  java.on('error', (err) => {
+    markError(err.message);
+    releaseSlot();
+  });
 
   java.on('close', (code) => {
     // The processor exits non-zero on failure. The CSV check guards against
@@ -62,6 +106,7 @@ function runJob({ id, filename, targetColor, threshold, region }) {
     } else {
       markError(lastErrorLine(errorOutput) || `processor exited with code ${code}`);
     }
+    releaseSlot();
   });
 }
 
@@ -75,4 +120,4 @@ function lastErrorLine(text) {
     .pop();
 }
 
-module.exports = { runJob };
+module.exports = { runJob, resetQueue };

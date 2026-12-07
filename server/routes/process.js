@@ -58,6 +58,11 @@ router.post('/process/:filename', (req, res) => {
       throw new Error(`video not found: ${filename}`);
     }
 
+    // 3b. One job per video at a time: both would write the same result file.
+    if (jobs.hasActiveJob(filename)) {
+      return res.status(409).json({ error: 'This video is already being processed. Wait for it to finish.' });
+    }
+
     // 4. Save the job, start Java in the background, and answer right away.
     const job = {
       id: crypto.randomUUID(),
@@ -76,7 +81,7 @@ router.post('/process/:filename', (req, res) => {
   }
 });
 
-// GET /process/:jobId/status -> { status, progress } | { status, result } | { status, error }
+// GET /process/:jobId/status -> { status, progress } | { status: 'queued' } | { status, result } | { status, error }
 router.get('/process/:jobId/status', (req, res) => {
   try {
     const job = jobs.getJob(req.params.jobId);
@@ -91,6 +96,10 @@ router.get('/process/:jobId/status', (req, res) => {
     }
     if (job.status === 'error') {
       return res.json({ status: 'error', error: job.error });
+    }
+    // Waiting for a free slot: MAX_CONCURRENT_JOBS videos are already running.
+    if (job.status === 'queued') {
+      return res.json({ status: 'queued' });
     }
     // progress is null until the processor reports its first percent.
     res.json({ status: 'processing', progress: job.progress });

@@ -27,6 +27,16 @@ if (!columns.includes('region')) {
   db.exec('ALTER TABLE jobs ADD COLUMN region TEXT');
 }
 
+// A job can only be running or waiting while this server process is alive.
+// Anything still marked that way is left over from a crash or restart, so it
+// would otherwise look busy forever (and block new jobs for the same video).
+function failActiveJobs(reason) {
+  db.prepare(
+    "UPDATE jobs SET status = 'error', error = ? WHERE status IN ('processing', 'queued')"
+  ).run(reason);
+}
+failActiveJobs('Error processing video: the server restarted before this job finished');
+
 // Prepared statements are compiled once and reused. The ? placeholders
 // (and @names) are filled in safely by SQLite, which prevents SQL injection.
 const insertStmt = db.prepare(`
@@ -37,6 +47,9 @@ const updateStmt = db.prepare(`
   UPDATE jobs SET status = @status, result = @result, error = @error WHERE id = @id
 `);
 const progressStmt = db.prepare('UPDATE jobs SET progress = @progress WHERE id = @id');
+const activeStmt = db.prepare(
+  "SELECT 1 FROM jobs WHERE filename = ? AND status IN ('processing', 'queued') LIMIT 1"
+);
 const getStmt = db.prepare('SELECT * FROM jobs WHERE id = ?');
 
 // `region` is optional: "x,y,width,height", or null for the whole frame.
@@ -51,6 +64,12 @@ function updateJob(id, { status, result = null, error = null }) {
 // Saves how far along a running job is, as a whole percent from 0 to 100.
 function updateProgress(id, progress) {
   progressStmt.run({ id, progress });
+}
+
+// True if the video already has a job that is running or waiting. Two jobs
+// for one video would write the same result file.
+function hasActiveJob(filename) {
+  return Boolean(activeStmt.get(filename));
 }
 
 // Returns the job, or null if there's no job with that ID.
@@ -71,4 +90,4 @@ function getJob(id) {
   };
 }
 
-module.exports = { createJob, updateJob, updateProgress, getJob };
+module.exports = { createJob, updateJob, updateProgress, getJob, hasActiveJob, failActiveJobs };

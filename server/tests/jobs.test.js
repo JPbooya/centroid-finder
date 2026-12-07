@@ -73,4 +73,30 @@ describe('jobs module', () => {
   test('getJob returns null for an unknown ID', () => {
     expect(jobs.getJob('does-not-exist')).toBeNull();
   });
+
+  test('hasActiveJob is true only while a video is processing or queued', () => {
+    jobs.createJob({ ...sampleJob('active-1'), filename: 'busy.mp4' });
+    expect(jobs.hasActiveJob('busy.mp4')).toBe(true);
+
+    jobs.updateJob('active-1', { status: 'queued' });
+    expect(jobs.hasActiveJob('busy.mp4')).toBe(true);
+
+    jobs.updateJob('active-1', { status: 'done', result: '/results/busy.mp4.csv' });
+    expect(jobs.hasActiveJob('busy.mp4')).toBe(false);
+    expect(jobs.hasActiveJob('other.mp4')).toBe(false);
+  });
+
+  test('failActiveJobs marks running and queued jobs as errors, and leaves finished ones', () => {
+    jobs.createJob({ ...sampleJob('fa-running'), filename: 'fa1.mp4' });
+    jobs.createJob({ ...sampleJob('fa-queued'), filename: 'fa2.mp4' });
+    jobs.updateJob('fa-queued', { status: 'queued' });
+    jobs.createJob({ ...sampleJob('fa-done'), filename: 'fa3.mp4' });
+    jobs.updateJob('fa-done', { status: 'done', result: '/results/fa3.mp4.csv' });
+
+    jobs.failActiveJobs('restarted');
+
+    expect(jobs.getJob('fa-running')).toMatchObject({ status: 'error', error: 'restarted' });
+    expect(jobs.getJob('fa-queued')).toMatchObject({ status: 'error', error: 'restarted' });
+    expect(jobs.getJob('fa-done').status).toBe('done');
+  });
 });

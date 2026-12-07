@@ -48,6 +48,7 @@ git-ignored. All variables are optional; paths are relative to the repo root.
 | `JAR_PATH` | `processor/target/videoprocessor.jar` | The JAR built above. |
 | `DB_PATH` | `jobs.db` | SQLite file that tracks jobs. |
 | `MAX_UPLOAD_MB` | `500` | Largest video accepted on upload, in MB. |
+| `MAX_CONCURRENT_JOBS` | `2` | How many videos are processed at the same time. More wait in a queue. |
 
 Example `.env`:
 
@@ -78,7 +79,7 @@ Endpoints:
   Add `&region=x,y,width,height` (in video pixels) to look only inside that
   rectangle; matching colors outside it are ignored. Without it, the whole frame
   is searched.
-- `GET /process/:jobId/status` checks a job's status
+- `GET /process/:jobId/status` checks a job's status (`queued`, `processing` with a percent, `done` or `error`)
 
 The JAR can also be run directly:
 

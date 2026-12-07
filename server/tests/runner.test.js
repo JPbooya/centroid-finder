@@ -8,7 +8,7 @@ const { fakeProcess } = require('./fakeProcess');
 
 const config = require('../config');
 const jobs = require('../jobs');
-const { runJob } = require('../runner');
+const { runJob, resetQueue } = require('../runner');
 
 let jobCount = 0;
 
@@ -32,6 +32,7 @@ const csvPathFor = (filename) => path.join(config.RESULTS_DIR, `${filename}.csv`
 
 describe('runJob', () => {
   beforeEach(() => {
+    resetQueue();
     spawn.mockReset();
     fs.writeFileSync(config.JAR_PATH, '');
   });
@@ -212,5 +213,114 @@ describe('runJob', () => {
     expect(spawn).not.toHaveBeenCalled();
     expect(jobs.getJob(job.id).status).toBe('error');
     expect(jobs.getJob(job.id).error).toMatch(/processor jar not found/);
+  });
+});
+
+describe('runJob with several videos at once', () => {
+  let procs;
+  let savedLimit;
+
+  // Every spawn gets its own fake Java process, so the tests can finish them one by one.
+  beforeEach(() => {
+    resetQueue();
+    spawn.mockReset();
+    procs = [];
+    spawn.mockImplementation(() => {
+      const proc = fakeProcess();
+      procs.push(proc);
+      return proc;
+    });
+    fs.writeFileSync(config.JAR_PATH, '');
+    savedLimit = config.MAX_CONCURRENT_JOBS;
+    config.MAX_CONCURRENT_JOBS = 2;
+  });
+
+  afterEach(() => {
+    config.MAX_CONCURRENT_JOBS = savedLimit;
+  });
+
+  const finish = (job, proc) => {
+    fs.writeFileSync(csvPathFor(job.filename), 'frame,x,y');
+    proc.emit('close', 0);
+  };
+
+  test('runs up to the limit at once and queues the rest', () => {
+    const [a, b, c] = ['a.mp4', 'b.mp4', 'c.mp4'].map((name) => newJob(name));
+    runJob(a);
+    runJob(b);
+    runJob(c);
+
+    expect(spawn).toHaveBeenCalledTimes(2);
+    expect(jobs.getJob(a.id).status).toBe('processing');
+    expect(jobs.getJob(b.id).status).toBe('processing');
+    expect(jobs.getJob(c.id).status).toBe('queued');
+  });
+
+  test('starts the next queued job when a running one finishes', () => {
+    const [a, b, c] = ['a.mp4', 'b.mp4', 'c.mp4'].map((name) => newJob(name));
+    runJob(a);
+    runJob(b);
+    runJob(c);
+
+    finish(a, procs[0]);
+
+    expect(spawn).toHaveBeenCalledTimes(3);
+    expect(jobs.getJob(a.id).status).toBe('done');
+    expect(jobs.getJob(c.id).status).toBe('processing');
+  });
+
+  test('starts queued jobs in the order they arrived', () => {
+    config.MAX_CONCURRENT_JOBS = 1;
+    const [a, b, c] = ['a.mp4', 'b.mp4', 'c.mp4'].map((name) => newJob(name));
+    runJob(a);
+    runJob(b);
+    runJob(c);
+
+    finish(a, procs[0]);
+    expect(jobs.getJob(b.id).status).toBe('processing');
+    expect(jobs.getJob(c.id).status).toBe('queued');
+
+    finish(b, procs[1]);
+    expect(jobs.getJob(c.id).status).toBe('processing');
+  });
+
+  test('a failed job also frees its slot', () => {
+    const [a, b, c] = ['a.mp4', 'b.mp4', 'c.mp4'].map((name) => newJob(name));
+    runJob(a);
+    runJob(b);
+    runJob(c);
+
+    procs[0].emit('close', 1);
+
+    expect(jobs.getJob(a.id).status).toBe('error');
+    expect(jobs.getJob(c.id).status).toBe('processing');
+  });
+
+  test('frees the slot only once when both error and close fire', () => {
+    config.MAX_CONCURRENT_JOBS = 1;
+    const [a, b, c] = ['a.mp4', 'b.mp4', 'c.mp4'].map((name) => newJob(name));
+    runJob(a);
+    runJob(b);
+    runJob(c);
+
+    procs[0].emit('error', new Error('boom'));
+    procs[0].emit('close', 1);
+
+    // Only b may have started; c must still be waiting.
+    expect(spawn).toHaveBeenCalledTimes(2);
+    expect(jobs.getJob(b.id).status).toBe('processing');
+    expect(jobs.getJob(c.id).status).toBe('queued');
+  });
+
+  test('a missing jar fails the job and moves on to the next one', () => {
+    config.MAX_CONCURRENT_JOBS = 1;
+    fs.rmSync(config.JAR_PATH, { force: true });
+    const [a, b] = ['a.mp4', 'b.mp4'].map((name) => newJob(name));
+    runJob(a);
+    runJob(b);
+
+    expect(jobs.getJob(a.id).status).toBe('error');
+    expect(jobs.getJob(b.id).status).toBe('error');
+    expect(spawn).not.toHaveBeenCalled();
   });
 });

@@ -18,6 +18,8 @@ beforeAll(() => {
 
 beforeEach(() => {
   runJob.mockClear();
+  // The runner is mocked, so jobs never finish; clear them so each test starts fresh.
+  jobs.failActiveJobs('test reset');
 });
 
 describe('POST /process/:filename', () => {
@@ -28,6 +30,25 @@ describe('POST /process/:filename', () => {
 
     expect(res.status).toBe(202);
     expect(res.body).toEqual({ jobId: expect.stringMatching(UUID) });
+  });
+
+  test('rejects a second job for a video that is already being processed', async () => {
+    const first = await post('?targetColor=ff0000&threshold=120');
+    const second = await post('?targetColor=00ff00&threshold=50');
+
+    expect(first.status).toBe(202);
+    expect(second.status).toBe(409);
+    expect(second.body.error).toMatch(/already being processed/i);
+    expect(runJob).toHaveBeenCalledTimes(1);
+  });
+
+  test('allows a new job once the earlier one has finished', async () => {
+    const first = await post('?targetColor=ff0000&threshold=120');
+    jobs.updateJob(first.body.jobId, { status: 'done', result: '/results/ensantina.mp4.csv' });
+
+    const second = await post('?targetColor=00ff00&threshold=50');
+
+    expect(second.status).toBe(202);
   });
 
   test('saves the job as processing', async () => {
@@ -181,6 +202,16 @@ describe('GET /process/:jobId/status', () => {
     const res = await request(app).get('/process/status-progress/status');
 
     expect(res.body).toEqual({ status: 'processing', progress: 37 });
+  });
+
+  test('reports queued while the job waits for a free slot', async () => {
+    newJob('status-queued');
+    jobs.updateJob('status-queued', { status: 'queued' });
+
+    const res = await request(app).get('/process/status-queued/status');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ status: 'queued' });
   });
 
   test('reports done with the result link', async () => {
